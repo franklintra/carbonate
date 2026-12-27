@@ -360,3 +360,30 @@ func TestCalendarsSwitchOffWithoutTakingFilesAlong(t *testing.T) {
 		t.Errorf("PROPFIND /caldav/ back on = %d", code)
 	}
 }
+
+// A proxy on the same machine passes on the name its clients used. Only the
+// names it is told of are answered.
+func TestLocalOnlyAllowedHosts(t *testing.T) {
+	t.Setenv("CARBONATE_ALLOWED_HOSTS", "bridge.example.ts.net, other.example")
+
+	handler := LocalOnly("127.0.0.1:8080", http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+
+	for host, want := range map[string]int{
+		"bridge.example.ts.net:18443":     http.StatusOK,
+		"Bridge.Example.TS.net":           http.StatusOK,
+		"other.example":                   http.StatusOK,
+		"127.0.0.1:8080":                  http.StatusOK,
+		"evil.example":                    http.StatusForbidden,
+		"bridge.example.ts.net.evil.test": http.StatusForbidden,
+		"":                                http.StatusForbidden,
+	} {
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		r.Host = host
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+
+		if w.Code != want {
+			t.Errorf("Host %q: got %d, want %d", host, w.Code, want)
+		}
+	}
+}

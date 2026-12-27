@@ -15,6 +15,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -299,6 +300,7 @@ const davCompliance = "1, 3, calendar-access, addressbook"
 // name as the Host. Every client carbonate is for names the address itself.
 func LocalOnly(addr string, next http.Handler) http.Handler {
 	listenHost, _, _ := net.SplitHostPort(addr)
+	proxied := allowedHosts()
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host := r.Host
@@ -313,6 +315,10 @@ func LocalOnly(addr string, next http.Handler) http.Handler {
 			local = true
 		}
 
+		if !local && slices.ContainsFunc(proxied, func(h string) bool { return strings.EqualFold(h, host) }) {
+			local = true
+		}
+
 		if !local {
 			http.Error(w, "this bridge only answers to its own address", http.StatusForbidden)
 
@@ -321,6 +327,23 @@ func LocalOnly(addr string, next http.Handler) http.Handler {
 
 		next.ServeHTTP(w, r)
 	})
+}
+
+// allowedHosts are further names the bridge answers to, from
+// CARBONATE_ALLOWED_HOSTS: comma-separated host names, without a port. A
+// reverse proxy on the same machine, such as Tailscale Serve, passes on the
+// name its own clients used. Only names listed here are let through, so DNS
+// rebinding stays refused.
+func allowedHosts() []string {
+	var out []string
+
+	for _, h := range strings.Split(os.Getenv("CARBONATE_ALLOWED_HOSTS"), ",") {
+		if h = strings.TrimSpace(h); h != "" {
+			out = append(out, h)
+		}
+	}
+
+	return out
 }
 
 // unsupported are the methods files never take, read-only or not. A property
